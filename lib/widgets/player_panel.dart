@@ -45,8 +45,19 @@ class _PlayerPanelState extends State<PlayerPanel> {
   bool _buffering = false;
   String? _error;
   bool _reported = false; // guard: report each failure once per channel
-  Timer? _watchdog; // fires if a source buffers forever without erroring
+  Timer? _watchdog; // fires if a source never starts or stalls for too long
   final List<StreamSubscription> _subs = [];
+
+  // Whether the current source has really started. media_kit flips `playing`
+  // to true as soon as open(play: true) runs — before a single byte arrives —
+  // so it can't tell a working stream from a dead one. The playback position
+  // only advances once frames are decoded, so "position moved" is the signal.
+  bool _started = false;
+  Duration? _lastPos;
+
+  // Whether the player is trying to play (false when paused by the user or
+  // when the browser blocked autoplay). Drives the loading spinner only.
+  bool _playing = false;
 
   // The player is shared across channels, so a trailing error event from the
   // previous source can arrive just after we switch. Ignore error events for a
@@ -68,30 +79,64 @@ class _PlayerPanelState extends State<PlayerPanel> {
   // past it, treat the source as dead and auto-skip.
   static const Duration _stallTimeout = Duration(seconds: 18);
 
+  // How long an error before start may be followed by a recovery (mpv often
+  // logs an error, retries, and plays) before it counts as a failure.
+  static const Duration _errorGrace = Duration(seconds: 3);
+
   @override
   void initState() {
     super.initState();
+    // Rebuilt around a source that is already running (e.g. the layout
+    // switched between wide and narrow): don't treat it as a fresh start.
+    _started = widget.player.state.position > Duration.zero;
+    _playing = widget.player.state.playing;
+    if (widget.channel != null && !_started) _startWatchdog();
+    _subs.add(widget.player.stream.playing.listen((p) {
+      if (mounted && p != _playing) setState(() => _playing = p);
+    }));
     _subs.add(widget.player.stream.buffering.listen((b) {
       if (!mounted) return;
       setState(() => _buffering = b);
       if (b) {
-        _startWatchdog();
-      } else {
+        _startWatchdog(); // rebuffer: give up if it never recovers
+      } else if (_started) {
         _watchdog?.cancel();
       }
+      // Not started yet: keep the start-up watchdog running. `buffering=false`
+      // is also emitted when open() resets the player, before any data.
     }));
+    // media_kit forwards mpv *log* errors here too: a corrupt frame (vd/ad) or
+    // one failed segment fetch (ffmpeg tcp:) on a stream that keeps playing.
+    // So: once started, ignore errors — the stall watchdog catches a stream
+    // that really died. Before start, an error counts only if the source still
+    // hasn't started after a short grace period.
     _subs.add(widget.player.stream.error.listen((e) {
-      if (!mounted) return;
-      // Drop a stale error bleeding over from the previous channel's stream.
+      if (!mounted || _started || _reported || _isPlayRejection(e)) return;
+      // Likely a trailing error from the previous source; the watchdog still
+      // catches a new source that never starts.
       if (_isSettling) return;
-      setState(() => _error = e);
-      _fail();
+      final url = widget.channel?.url;
+      final signal = widget.retrySignal;
+      Timer(_errorGrace, () {
+        if (!mounted || _started || _reported) return;
+        if (widget.channel?.url != url || widget.retrySignal != signal) return;
+        setState(() => _error = e);
+        _fail();
+      });
     }));
-    // Playback started → cancel watchdog, clear stale error, mark working.
-    _subs.add(widget.player.stream.playing.listen((p) {
-      if (!p) return;
+    // Position advancing → frames are flowing: cancel the watchdog, clear a
+    // stale error and report the channel as working. Events in the settle
+    // window may still belong to the previous source, so skip them.
+    _subs.add(widget.player.stream.position.listen((pos) {
+      if (!mounted || _isSettling) return;
+      final last = _lastPos;
+      _lastPos = pos;
+      if (_started || last == null || pos == last) return;
       _watchdog?.cancel();
-      if (mounted && _error != null) setState(() => _error = null);
+      setState(() {
+        _started = true;
+        _error = null;
+      });
       widget.onPlaying?.call();
     }));
     // Resolution variants exposed by the current source.
@@ -111,6 +156,18 @@ class _PlayerPanelState extends State<PlayerPanel> {
     }));
   }
 
+  /// Web only: the browser refused or interrupted `video.play()` — autoplay
+  /// blocked before the user interacted with the page (e.g. resuming the last
+  /// channel on load), or a newer load replaced it. media_kit reports these on
+  /// the error stream, but the stream itself is fine: the video just stays
+  /// paused until the user presses play.
+  static bool _isPlayRejection(String message) {
+    final m = message.toLowerCase();
+    return m.contains('play()') ||
+        m.contains('play method') ||
+        m.contains('not allowed by the user agent');
+  }
+
   /// Human label for a variant: prefer height (e.g. "720p"), else its title/id.
   String _trackLabel(VideoTrack t) {
     final h = t.h;
@@ -128,8 +185,10 @@ class _PlayerPanelState extends State<PlayerPanel> {
   void _startWatchdog() {
     _watchdog?.cancel();
     _watchdog = Timer(_stallTimeout, () {
-      if (!mounted) return;
-      if (!widget.player.state.playing) {
+      if (!mounted || widget.channel == null) return;
+      // The user paused it on purpose — not a dead stream.
+      if (!widget.player.state.playing) return;
+      if (!_started || widget.player.state.buffering) {
         setState(() => _error ??= AppLocalizations.of(context).streamTimedOut);
         _fail();
       }
@@ -152,12 +211,20 @@ class _PlayerPanelState extends State<PlayerPanel> {
         old.retrySignal != widget.retrySignal) {
       _reported = false;
       _switchedAt = DateTime.now(); // start settle window for stale errors
-      _watchdog?.cancel();
+      _lastPos = null;
       setState(() {
+        _started = false;
         _error = null;
         _videoTracks = const []; // variants repopulate for the new source
         _activeVideo = null;
       });
+      // Arm the start-up watchdog now: a source that hangs while connecting
+      // may never emit a buffering or error event at all.
+      if (widget.channel != null) {
+        _startWatchdog();
+      } else {
+        _watchdog?.cancel();
+      }
     }
   }
 
@@ -182,7 +249,10 @@ class _PlayerPanelState extends State<PlayerPanel> {
           else
             Video(controller: widget.controller, controls: AdaptiveVideoControls),
 
-          if (_buffering && _error == null)
+          if (widget.channel != null &&
+              _playing &&
+              (_buffering || !_started) &&
+              _error == null)
             const Center(
               child: CircularProgressIndicator(color: Colors.white),
             ),

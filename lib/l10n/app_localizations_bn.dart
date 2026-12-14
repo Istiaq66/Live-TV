@@ -113,4 +113,19 @@ class AppLocalizationsBn extends AppLocalizations {
   String showingSportsFor(String match) {
     return '“$match” এর জন্য খেলার চ্যানেল দেখানো হচ্ছে। ব্রডকাস্টার বাছুন।';
   }
+
+  @override
+  String get refreshChannels => 'চ্যানেল তালিকা হালনাগাদ';
+
+  @override
+  String channelsUpdated(int count) {
+    return 'চ্যানেল তালিকা হালনাগাদ হয়েছে — $countটি চ্যানেল';
+  }
+
+  @override
+  String get channelsUpdateFailed =>
+      'সার্ভারে পৌঁছানো যায়নি — সংরক্ষিত তালিকা দেখানো হচ্ছে।';
+
+  @override
+  String get clearFilters => 'ফিল্টার মুছুন';
 }

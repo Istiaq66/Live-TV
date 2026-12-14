@@ -3,6 +3,14 @@ library;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 
+/// Latest channel playlist, fetched at start-up so dead links can be fixed by
+/// pushing `assets/playlist.m3u` to the repo instead of shipping a release.
+/// The app falls back to the last fetched copy, then to the bundled asset.
+/// Must send `Access-Control-Allow-Origin` for the web build (GitHub raw does).
+/// Leave empty to use only the bundled playlist.
+const String kRemotePlaylistUrl =
+    'https://raw.githubusercontent.com/Istiaq66/Live-TV/master/assets/playlist.m3u';
+
 /// Base URL of a CORS proxy used **on web only** to fetch IPTV streams that
 /// don't send `Access-Control-Allow-Origin`. Leave empty to disable (native
 /// builds never use it — mpv ignores CORS).

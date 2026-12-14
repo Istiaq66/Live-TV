@@ -277,6 +277,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Showing Sports channels for “{match}”. Pick a broadcaster.'**
   String showingSportsFor(String match);
+
+  /// No description provided for @refreshChannels.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh channel list'**
+  String get refreshChannels;
+
+  /// No description provided for @channelsUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Channel list updated — {count} channels'**
+  String channelsUpdated(int count);
+
+  /// No description provided for @channelsUpdateFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t reach the server — showing the saved list.'**
+  String get channelsUpdateFailed;
+
+  /// No description provided for @clearFilters.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear filters'**
+  String get clearFilters;
 }
 
 class _AppLocalizationsDelegate

@@ -113,4 +113,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String showingSportsFor(String match) {
     return 'Showing Sports channels for “$match”. Pick a broadcaster.';
   }
+
+  @override
+  String get refreshChannels => 'Refresh channel list';
+
+  @override
+  String channelsUpdated(int count) {
+    return 'Channel list updated — $count channels';
+  }
+
+  @override
+  String get channelsUpdateFailed =>
+      'Couldn\'t reach the server — showing the saved list.';
+
+  @override
+  String get clearFilters => 'Clear filters';
 }

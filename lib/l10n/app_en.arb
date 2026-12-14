@@ -53,5 +53,13 @@
   "showingSportsFor": "Showing Sports channels for “{match}”. Pick a broadcaster.",
   "@showingSportsFor": {
     "placeholders": { "match": { "type": "String" } }
-  }
+  },
+
+  "refreshChannels": "Refresh channel list",
+  "channelsUpdated": "Channel list updated — {count} channels",
+  "@channelsUpdated": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "channelsUpdateFailed": "Couldn't reach the server — showing the saved list.",
+  "clearFilters": "Clear filters"
 }

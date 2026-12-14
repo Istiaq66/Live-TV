@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
@@ -33,7 +35,7 @@ class _HomeScreenState extends State<HomeScreen> {
   );
   late final VideoController _controller = VideoController(_player);
 
-  final PlaylistRepository _repo = const PlaylistRepository();
+  final PlaylistRepository _repo = PlaylistRepository();
   final StreamHealthChecker _checker = StreamHealthChecker();
   final FixturesService _fixtures = FixturesService();
   PreferencesService? _prefs;
@@ -41,6 +43,7 @@ class _HomeScreenState extends State<HomeScreen> {
   List<Channel> _all = [];
   bool _loading = true;
   String? _loadError;
+  bool _refreshing = false; // fetching the latest playlist from the network
 
   // App version string for the About dialog, e.g. "1.1.0 (1)".
   String _version = '';
@@ -55,6 +58,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _checking = false;
 
   Channel? _current;
+  final TextEditingController _searchController = TextEditingController();
   String _query = '';
   String _category = 'All';
   String _group = 'All';
@@ -115,12 +119,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _load() async {
     try {
+      // Show the saved/bundled list at once; the latest one is fetched below.
       final results = await Future.wait([
-        _repo.loadChannels(),
+        _repo.loadLocal(),
         PreferencesService.create(),
       ]);
       if (!mounted) return;
-      final channels = results[0] as List<Channel>;
+      final channels = (results[0] as PlaylistLoad).channels;
       final prefs = results[1] as PreferencesService;
 
       setState(() {
@@ -137,6 +142,7 @@ class _HomeScreenState extends State<HomeScreen> {
         if (match.isNotEmpty) _play(match.first);
       }
 
+      unawaited(_refreshPlaylist(userInitiated: false));
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -144,6 +150,38 @@ class _HomeScreenState extends State<HomeScreen> {
         _loading = false;
       });
     }
+  }
+
+  /// Fetches the latest playlist and swaps it in. Favourites, health status
+  /// and the playing channel are keyed by URL, so they carry over.
+  Future<void> _refreshPlaylist({bool userInitiated = true}) async {
+    if (_refreshing) return;
+    setState(() => _refreshing = true);
+    final latest = await _repo.fetchLatest();
+    if (!mounted) return;
+    setState(() {
+      _refreshing = false;
+      if (latest == null) return;
+      _all = latest.channels;
+      // The chosen filter may no longer exist in the new list.
+      if (!_categories.contains(_category)) _category = 'All';
+      if (!_groups.contains(_group)) _group = 'All';
+    });
+    if (!userInitiated) return;
+    final l = AppLocalizations.of(context);
+    _toast(latest == null
+        ? l.channelsUpdateFailed
+        : l.channelsUpdated(latest.channels.length));
+  }
+
+  void _clearFilters() {
+    _searchController.clear();
+    setState(() {
+      _query = '';
+      _category = 'All';
+      _group = 'All';
+      _onlineOnly = false;
+    });
   }
 
   void _toggleFavorite(Channel c) {
@@ -155,6 +193,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _searchController.dispose();
     _player.dispose();
     super.dispose();
   }
@@ -246,14 +285,21 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     _tried.add(channel.url);
     setState(() => _current = channel);
-    // Low-latency live tuning; mpv handles HLS + raw mpegts transparently.
-    // Pass per-stream HTTP headers (UA/Referer/Origin) so origins that 403
-    // without them still play. play:true autostarts; the extra play() consumes
-    // the tap's user-activation so browsers don't leave it paused on web.
-    _player.open(_mediaFor(channel), play: true).then((_) {
-      if (mounted) _player.play();
-    });
+    _open(channel);
     _prefs?.saveLastWatched(channel.url);
+  }
+
+  /// Opens [c] in the player. mpv handles HLS + raw mpegts transparently;
+  /// per-stream HTTP headers (UA/Referer/Origin) let origins that 403 without
+  /// them still play. play:true autostarts; the extra play() consumes the
+  /// tap's user-activation so browsers don't leave it paused on web.
+  void _open(Channel c) {
+    _player.open(_mediaFor(c), play: true).then((_) {
+      if (mounted) return _player.play();
+    }).catchError((Object _) {
+      // A failed open surfaces through the player's error stream / watchdog,
+      // which drive the error overlay and auto-skip.
+    });
   }
 
   void _retry() {
@@ -268,11 +314,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ..add(c.url);
     _autoSkips = 0;
     setState(() => _retrySignal++);
-    // Mirror _play: autostart and consume the tap's user-activation so the
-    // stream runs immediately instead of loading paused (needing a 2nd tap).
-    _player.open(_mediaFor(c), play: true).then((_) {
-      if (mounted) _player.play();
-    });
+    _open(c);
   }
 
   Media _mediaFor(Channel c) => Media(
@@ -607,6 +649,17 @@ class _HomeScreenState extends State<HomeScreen> {
               onPressed: () => setState(() => _onlineOnly = !_onlineOnly),
             ),
             IconButton(
+              tooltip: AppLocalizations.of(context).refreshChannels,
+              icon: _refreshing
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.refresh),
+              onPressed: _refreshing ? null : _refreshPlaylist,
+            ),
+            IconButton(
               tooltip: AppLocalizations.of(context).healthCheck,
               icon: _checking
                   ? const SizedBox(
@@ -688,6 +741,7 @@ class _HomeScreenState extends State<HomeScreen> {
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
           child: TextField(
+            controller: _searchController,
             decoration: InputDecoration(
               prefixIcon: const Icon(Icons.search),
               hintText: AppLocalizations.of(context).searchHint,
@@ -740,24 +794,63 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         const Divider(height: 16),
         Expanded(
-          child: filtered.isEmpty
-              ? Center(child: Text(AppLocalizations.of(context).noChannelsMatch))
-              : ListView.builder(
-                  itemCount: filtered.length,
-                  itemBuilder: (_, i) {
-                    final c = filtered[i];
-                    return ChannelTile(
-                      channel: c,
-                      selected: c == _current,
-                      status: _status[c.url] ?? StreamStatus.unknown,
-                      isFavorite: _favorites.contains(c.url),
-                      onTap: () => _play(c),
-                      onToggleFavorite: () => _toggleFavorite(c),
-                    );
-                  },
-                ),
+          child: RefreshIndicator(
+            onRefresh: _refreshPlaylist,
+            child: filtered.isEmpty
+                ? _NoMatches(onClear: _clearFilters)
+                : ListView.builder(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    itemCount: filtered.length,
+                    itemBuilder: (_, i) {
+                      final c = filtered[i];
+                      return ChannelTile(
+                        channel: c,
+                        selected: c == _current,
+                        status: _status[c.url] ?? StreamStatus.unknown,
+                        isFavorite: _favorites.contains(c.url),
+                        onTap: () => _play(c),
+                        onToggleFavorite: () => _toggleFavorite(c),
+                      );
+                    },
+                  ),
+          ),
         ),
       ],
+    );
+  }
+}
+
+/// Empty result for the current filters, with a one-tap way out. Scrollable
+/// so pull-to-refresh still works on it.
+class _NoMatches extends StatelessWidget {
+  const _NoMatches({required this.onClear});
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    return LayoutBuilder(
+      builder: (context, box) => SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        child: SizedBox(
+          width: box.maxWidth,
+          height: box.maxHeight,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.search_off, size: 40, color: Theme.of(context).hintColor),
+              const SizedBox(height: 8),
+              Text(l.noChannelsMatch),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: onClear,
+                icon: const Icon(Icons.filter_alt_off),
+                label: Text(l.clearFilters),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

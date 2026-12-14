@@ -34,5 +34,10 @@
   "noWorkingSource": "কোনো সচল সোর্স পাওয়া যায়নি। উপরে-ডানে যাচাই করুন।",
   "sourceDownNoOther": "“{name}” বন্ধ — অন্য কোনো সোর্স নেই।",
   "sourceDownTryingAnother": "“{name}” বন্ধ — অন্য সোর্স চেষ্টা করা হচ্ছে…",
-  "showingSportsFor": "“{match}” এর জন্য খেলার চ্যানেল দেখানো হচ্ছে। ব্রডকাস্টার বাছুন।"
+  "showingSportsFor": "“{match}” এর জন্য খেলার চ্যানেল দেখানো হচ্ছে। ব্রডকাস্টার বাছুন।",
+
+  "refreshChannels": "চ্যানেল তালিকা হালনাগাদ",
+  "channelsUpdated": "চ্যানেল তালিকা হালনাগাদ হয়েছে — {count}টি চ্যানেল",
+  "channelsUpdateFailed": "সার্ভারে পৌঁছানো যায়নি — সংরক্ষিত তালিকা দেখানো হচ্ছে।",
+  "clearFilters": "ফিল্টার মুছুন"
 }

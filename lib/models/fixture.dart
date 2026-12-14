@@ -45,19 +45,20 @@ class Fixture {
     if (id == null || home == null || away == null || home.isEmpty || away.isEmpty) {
       return null;
     }
-    // strTimestamp is UTC ISO ("2026-06-15T18:30:00+00:00" / "...Z"); fall back
-    // to dateEvent + strTime if absent.
+    // strTimestamp is UTC, with or without an explicit zone
+    // ("2026-06-15T18:30:00+00:00", "...Z", or bare "2026-12-14T19:45:00");
+    // fall back to dateEvent + strTime if absent.
     DateTime? ko;
     final ts = (j['strTimestamp'] as String?)?.trim();
     if (ts != null && ts.isNotEmpty) {
-      ko = DateTime.tryParse(ts)?.toLocal();
+      ko = _parseUtc(ts);
     }
     if (ko == null) {
       final d = (j['dateEvent'] as String?)?.trim();
       final t = (j['strTime'] as String?)?.trim();
       if (d != null && d.isNotEmpty) {
         final iso = t != null && t.isNotEmpty ? '${d}T$t' : d;
-        ko = DateTime.tryParse('${iso}Z')?.toLocal() ?? DateTime.tryParse(iso);
+        ko = _parseUtc(iso);
       }
     }
     return Fixture(
@@ -70,5 +71,16 @@ class Fixture {
       kickoff: ko,
       status: (j['strStatus'] as String?)?.trim(),
     );
+  }
+
+  // Trailing "Z" or "+hh:mm" / "-hhmm" offset.
+  static final RegExp _zone = RegExp(r'(Z|[+-]\d{2}:?\d{2})$', caseSensitive: false);
+
+  /// Parses an ISO date/time the provider means as UTC, returning local time.
+  /// A value without a zone is read as UTC instead of Dart's default (local).
+  static DateTime? _parseUtc(String iso) {
+    final hasTime = iso.contains('T');
+    final withZone = hasTime && !_zone.hasMatch(iso) ? '${iso}Z' : iso;
+    return DateTime.tryParse(withZone)?.toLocal();
   }
 }

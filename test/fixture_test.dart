@@ -19,6 +19,17 @@ void main() {
       expect(f.kickoff!.isUtc, isFalse); // converted to local
     });
 
+    test('treats a zone-less strTimestamp as UTC', () {
+      // TheSportsDB v1 now returns "2026-12-14T19:45:00" with no offset.
+      final f = Fixture.fromSportsDb({
+        'idEvent': '42',
+        'strHomeTeam': 'Juventus',
+        'strAwayTeam': 'Monza',
+        'strTimestamp': '2026-12-14T19:45:00',
+      })!;
+      expect(f.kickoff!.toUtc(), DateTime.utc(2026, 12, 14, 19, 45));
+    });
+
     test('returns null when required fields are missing', () {
       expect(
         Fixture.fromSportsDb({'idEvent': '1', 'strHomeTeam': 'A'}),
@@ -48,7 +59,7 @@ void main() {
         'dateEvent': '2026-06-15',
         'strTime': '20:00:00',
       })!;
-      expect(f.kickoff, isNotNull);
+      expect(f.kickoff!.toUtc(), DateTime.utc(2026, 6, 15, 20));
     });
 
     test('whenLabel shows status when kickoff unknown', () {

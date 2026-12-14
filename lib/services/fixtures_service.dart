@@ -7,15 +7,16 @@ import '../models/fixture.dart';
 
 /// Fetches today's football (soccer) fixtures from TheSportsDB's free API.
 ///
-/// Free tier uses the public test key `3`, no signup required:
-///   https://www.thesportsdb.com/api/v1/json/3/eventsday.php?d=YYYY-MM-DD&s=Soccer
+/// Free tier uses the public test key `123`, no signup required (the old key
+/// `3` was permanently disabled and now returns 403):
+///   https://www.thesportsdb.com/api/v1/json/123/eventsday.php?d=YYYY-MM-DD&s=Soccer
 /// Results are best-effort — the free key is rate-limited and not exhaustive.
 class FixturesService {
   FixturesService({this.timeout = const Duration(seconds: 10)});
 
   final Duration timeout;
 
-  static const String _base = 'https://www.thesportsdb.com/api/v1/json/3';
+  static const String _base = 'https://www.thesportsdb.com/api/v1/json/123';
 
   /// Today's football matches, sorted by kick-off (timed first, then TBD).
   /// Queries by the device's local date.
